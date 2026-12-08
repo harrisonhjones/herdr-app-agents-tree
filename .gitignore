@@ -1,0 +1,7 @@
+# herdr-app generated type files
+mods/agents-tree/gpui-kit.d.ts
+mods/agents-tree/herdr.d.ts
+mods/agents-tree/jsconfig.json
+
+# Dependencies
+node_modules/
