@@ -28,6 +28,8 @@ import {
 import { flatten, heightsOf, agentZones, subZones, hit, NEEDS_YOU_W } from './flat.js';
 // Name-prefix groups (`group/name`).
 import { splitName, sections, tally, heading, foldKey, loadFolds, saveFolds, toggleFold } from './grouping.js';
+// Each agent's context-window use, from its terminal's `ctx.percent` label.
+import { ctxPercent, ctxColor, ctxText, ctxTip, CTX_TEXT_SIZE } from './ctx.js';
 // A "tag" pill on rows whose terminal carries labels, and the popup listing them.
 import { isQuiet, pillTip, pillIcon, popupOverlay, popupView } from './labels.js';
 
@@ -609,6 +611,8 @@ export default class Agents extends View {
       const more = detail.get(a.address);
       // An agent on another machine (`vps/t7`) says which.
       const machine = a.address.includes('/') ? a.address.split('/')[0] : null;
+      // Its context-window use, from its terminal's `ctx.percent` label (ctx.js).
+      const ctx = ctxPercent(this.terms?.get(a.address)?.labels);
       if (collapsed) {
         return h_flex()
           .id(`ag-${a.address}`)
@@ -670,6 +674,7 @@ export default class Agents extends View {
           subs: subs.length,
           foldedSubs: this.folded.has(a.address),
           machine,
+          ctx: ctx == null ? null : ctxText(ctx),
           pill: this.ownLabelCount(a.address) > 0,
           icon: Boolean(pic),
         },
@@ -710,6 +715,17 @@ export default class Agents extends View {
           // Labels (labels.js).
           .when(true, (el) => this.labelPill(el, a.address, t))
           .when(Boolean(machine), (el) => el.child(div().text_size(10).text_color(t.dim).child(machine)))
+          .when(ctx != null, (el) =>
+            el.child(
+              div()
+                .id(`ctx-${a.address}`)
+                .flex_none()
+                .text_size(CTX_TEXT_SIZE)
+                .text_color(t[ctxColor(ctx)])
+                .tooltip(ctxTip(ctx))
+                .child(ctxText(ctx)),
+            ),
+          )
           .when(subs.length > 0, (el) => el.child(fold(a, subs)))
           // The age, with the pin drawn over it, invisible until the pointer is on it (a style hover, so no
           // redraw: re-rendering the whole list on every row's hover made drawing slow enough to be interrupted).
