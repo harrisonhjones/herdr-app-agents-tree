@@ -42,7 +42,7 @@ The lower half of the left sidebar: every agent, sorted by priority or grouped b
 - **Grouping is display only:** a space renamed into a group moves under its heading by itself; nothing is renamed or reordered.
 - **Rail:** the `»` and the sidebar's own fold both work by width. Folding saves the width in `shared("sidebar.width")` and resizes the sidebar to 44px (76 on macOS); `»` restores the saved width (268 if none).
 - **Excluded labels:** the block prop `exclude_labels_globs` is a list of globs (a single string is one glob); `*` matches any run of characters, dots included, everything else is literal, and a glob matches the whole key, case-sensitively. Labels that match never earn a pill and are listed last, dimmed, in the popup. The prop replaces the default (["herdr.*", "where", "ctx.percent"]); `[]` excludes nothing; anything that isn't a string or a list falls back to the default. The popup gets the globs in its own props (`labelsPopup.exclude`), since it's a separate instance of the mod.
-- **Settings > Look > Agents tree: show labels** (on by default, the layout option `agents_tree_show_labels`): off, no row has a pill and an open labels popup closes.
+- **Settings > Look > Agents tree: show labels** (on by default, the layout option `agents_tree_show_labels`): off, no row has a pill and an open labels popup closes. A layout that doesn't declare the option can set the block prop `show_labels` (a boolean) instead; a declared option wins over the prop.
 - The age text refreshes every 30 seconds; everything else redraws when Herdr's data changes.
 
 ## Built from
@@ -53,10 +53,11 @@ The lower half of the left sidebar: every agent, sorted by priority or grouped b
   - runs `pane.focus`, `terminal.pin`, `terminal.peek`, `layout.resize`
   - shared keys `agents.sort`, `sidebar.width`, `sidebar.collapsed`; `setAgentOrder`
   - the sort menu and the labels popup are this mod opened with `openOverlay` and `props.sortMenu` / `props.labelsPopup`; each closes with `closeOverlay`
-  - `labelsOn()` is `layoutOptions().agents_tree_show_labels !== false`, read once per render, so a layout without the option shows the pills
+  - `labelsOn()` is `setting(layoutOptions().agents_tree_show_labels, props()?.show_labels, true)` (`setting.js`: the option when declared, else a boolean prop, else on), read once per render
 - **The list** is a `v_virtual_list("ag-list", …)` from `gpui-base` with `Scrollbar.vertical("ag-list")` laid over it, in a `relative().flex_1().min_h(0)` box with 8px side padding (0 in the rail). Only the rows on screen are built.
 - **`flat.js`** (pure, `flat.test.mjs`): `flatten()` turns the sorted agents into one flat array of `{ kind, key, height, indent, … }` items in drawing order: `section` and `spaceHeader` 30, `groupHeader` 32, `agent` 30 (26 in the rail), `sub` 26; repeated keys get a `#n` suffix. `agentZones()`, `subZones()` and `hit()` work out which part of a row a click hit, using estimated text widths (`textWidth`).
 - **`grouping.js`** (pure, `grouping.test.mjs`): `splitName`, `sections`, `tally`, `heading`, `foldKey`, `loadFolds` / `saveFolds` / `toggleFold`. The same file is used by spaces-tree.
+- **`setting.js`** (pure, `setting.test.mjs`): `setting(option, prop, fallback)`.
 - **`ctx.js`** (pure, `ctx.test.mjs`): `CTX_KEY` (`ctx.percent`), `ctxPercent(labels)`, `ctxColor`, the badge's text and tooltip. `agentZones()` leaves room for the badge (`ctx`) left of the age.
 - **`examples/claude-statusline.mjs`**: a Claude Code status-line command that sets `ctx.percent` from the status line's `context_window.used_percentage` (hooks don't get it) with `hc label $HC_TERMINAL_ID`, detached, only when the number changes or every 10 minutes, then prints its own short status line or runs the one given as arguments.
 - **`labels.js`** (pure, `labels.test.mjs`): which labels are quiet (`DEFAULT_EXCLUDE_GLOBS`, `globsFrom`, `globRegExp`, `quietFor`), the pill's tooltip and icon path, the popup. The same file is used by spaces-tree; this mod draws its own pill without handlers.

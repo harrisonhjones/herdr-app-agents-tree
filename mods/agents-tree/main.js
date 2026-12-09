@@ -26,6 +26,8 @@ import {
 } from 'herdr';
 // The list as flat items with exact heights, drawn lazily (only the rows on screen), and where a row's parts are.
 import { flatten, heightsOf, agentZones, subZones, hit, NEEDS_YOU_W } from './flat.js';
+// Switches set by a layout option or a block prop.
+import { setting } from './setting.js';
 // Name-prefix groups (`group/name`).
 import { splitName, sections, tally, heading, foldKey, loadFolds, saveFolds, toggleFold } from './grouping.js';
 // Each agent's context-window use, from its terminal's `ctx.percent` label.
@@ -33,9 +35,9 @@ import { CTX_KEY, ctxPercent, ctxColor, ctxText, ctxTip, CTX_TEXT_SIZE } from '.
 // A "tag" pill on rows whose terminal carries labels, and the popup listing them.
 import { DEFAULT_EXCLUDE_GLOBS, globsFrom, quietFor, pillTip, pillIcon, popupOverlay, popupView } from './labels.js';
 
-// The label pills and their popup, unless the layout declares a `agents_tree_show_labels` switch option and it's off
-// (Settings > Look, "Agents tree: show labels"). A layout without the option shows them.
-const labelsOn = () => layoutOptions().agents_tree_show_labels !== false;
+// The label pills and their popup: the layout option `agents_tree_show_labels` when the layout declares it
+// (Settings > Look, "Agents tree: show labels"), else the block prop `show_labels`, else on.
+const labelsOn = () => setting(layoutOptions().agents_tree_show_labels, props()?.show_labels, true);
 
 // Labels that never earn a pill (listed dimmed in the popup): the block prop `exclude_labels_globs`
 // (`"content": { "mod": "agents-tree", "props": { "exclude_labels_globs": ["herdr.*"] } }`), else Herdr's own
