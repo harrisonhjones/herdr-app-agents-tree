@@ -20,6 +20,7 @@ The lower half of the left sidebar: every agent, sorted by priority or grouped b
   - the name, in `foreground` (`muted` when idle and not focused): see How it behaves. When the agent's report has a `msg`, hovering the name shows it as a tooltip.
   - the label pill (below)
   - for a remote agent, its machine in 10px `dim` (`vps/t7` shows `vps`)
+  - when its terminal has a `ctx.percent` label (a number, rounded and clamped to 0–100), its context-window use as `42%` in 10.5px: `ansi2` (green) under 50, `ansi3` (amber) from 50, `ansi1` (red) from 80; tooltip "Context window 42% used". Not on sub-agent rows or in the rail.
   - with sub-agents, an 11px fold chevron (`dim` when open); folded, the sub-agent count beside it, colored by the most urgent one
   - time in its state (`<1m`, `5m`, `3h`, `2d`) in 11px `dim`; on hover a pin button (`pin` or `pin-off`, tooltip "Pin to the top" / "Unpin") fades in over it
   - the status mark: a 12px spinning ring for working; for blocked, an 18px-tall, 64px-wide "Needs you" pill (10.5px semibold `blocked` on `blocked` at 15%), or a 14px "!" badge on Priority rows; a 7px `done` dot; a 7px ring with a 1.5px `idle` border
@@ -55,6 +56,8 @@ The lower half of the left sidebar: every agent, sorted by priority or grouped b
 - **The list** is a `v_virtual_list("ag-list", …)` from `gpui-base` with `Scrollbar.vertical("ag-list")` laid over it, in a `relative().flex_1().min_h(0)` box with 8px side padding (0 in the rail). Only the rows on screen are built.
 - **`flat.js`** (pure, `flat.test.mjs`): `flatten()` turns the sorted agents into one flat array of `{ kind, key, height, indent, … }` items in drawing order: `section` and `spaceHeader` 30, `groupHeader` 32, `agent` 30 (26 in the rail), `sub` 26; repeated keys get a `#n` suffix. `agentZones()`, `subZones()` and `hit()` work out which part of a row a click hit, using estimated text widths (`textWidth`).
 - **`grouping.js`** (pure, `grouping.test.mjs`): `splitName`, `sections`, `tally`, `heading`, `foldKey`, `loadFolds` / `saveFolds` / `toggleFold`. The same file is used by spaces-tree.
+- **`ctx.js`** (pure, `ctx.test.mjs`): `CTX_KEY` (`ctx.percent`), `ctxPercent(labels)`, `ctxColor`, the badge's text and tooltip. `agentZones()` leaves room for the badge (`ctx`) left of the age.
+- **`examples/claude-statusline.mjs`**: a Claude Code status-line command that sets `ctx.percent` from the status line's `context_window.used_percentage` (hooks don't get it) with `hc label $HC_TERMINAL_ID`, detached, only when the number changes or every 10 minutes, then prints its own short status line or runs the one given as arguments.
 - **`labels.js`** (pure, `labels.test.mjs`): which labels are quiet, the pill's tooltip and icon path, the popup. The same file is used by spaces-tree; this mod draws its own pill without handlers.
 - **`tag.svg`**: Lucide's tag outline.
 - **State** in the mod's `localStorage`: `groups.folded` (a sorted array of `foldKey` strings, `["machine-or-null","group"]` as JSON), `changed` (each agent's last state and when), `pins` (pins left by the shipped mod's older storage, applied once their terminal is back).
