@@ -49,7 +49,7 @@ This is a modified copy of herdr-app's shipped `agents` mod, **as of herdr-app v
 
    ```json
    "options": {
-     "agents_tree_labels": { "kind": "switch", "label": "Agents tree: show labels", "default": true }
+     "agents_tree_show_labels": { "kind": "switch", "label": "Agents tree: show labels", "default": true }
    }
    ```
 
