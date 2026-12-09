@@ -15,8 +15,8 @@
     "check": "npm run format:check && npm run lint && npm test"
   },
   "devDependencies": {
-    "oxfmt": "0.76.0",
-    "oxlint": "1.91.0"
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0"
   },
   "engines": {
     "node": ">=22"
