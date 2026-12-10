@@ -4,7 +4,7 @@
   "title": "Agents tree",
   "divider": { "width": 1, "color": "border" },
   "options": {
-    "agents_tree_labels": {
+    "agents_tree_show_labels": {
       "kind": "switch",
       "label": "Agents tree: show labels",
       "description": "Show a tag icon on rows whose terminals have labels; click it to list and copy them.",

@@ -40,18 +40,18 @@ The lower half of the left sidebar: every agent, sorted by priority or grouped b
 - **Keyboard order:** `setAgentOrder` gets the agents in drawn order, so `agent.next` / `agent.prev` follow the list, folded groups included.
 - **Grouping is display only:** a space renamed into a group moves under its heading by itself; nothing is renamed or reordered.
 - **Rail:** the `»` and the sidebar's own fold both work by width. Folding saves the width in `shared("sidebar.width")` and resizes the sidebar to 44px (76 on macOS); `»` restores the saved width (268 if none).
-- **Settings > Look > Agents tree: show labels** (on by default, the layout option `agents_tree_labels`): off, no row has a pill and an open labels popup closes.
+- **Settings > Look > Agents tree: show labels** (on by default, the layout option `agents_tree_show_labels`): off, no row has a pill and an open labels popup closes.
 - The age text refreshes every 30 seconds; everything else redraws when Herdr's data changes.
 
 ## Built from
 
-- **Layout:** a `sidebar` column holding a block `{ "id": "agents", "content": { "mod": "agents-tree" } }`. `layouts/agents-tree.json` is a complete example: a 268px `chrome` sidebar (min 40, max 480) with the shipped `spaces` mod above this one, then the shipped `tabs` mod and a framed tab block. Its root declares `"options": { "agents_tree_labels": { "kind": "switch", "label": "Agents tree: show labels", "default": true } }`. Each mod's options are named after it, so a layout with both trees can switch their label icons separately.
+- **Layout:** a `sidebar` column holding a block `{ "id": "agents", "content": { "mod": "agents-tree" } }`. `layouts/agents-tree.json` is a complete example: a 268px `chrome` sidebar (min 40, max 480) with the shipped `spaces` mod above this one, then the shipped `tabs` mod and a framed tab block. Its root declares `"options": { "agents_tree_show_labels": { "kind": "switch", "label": "Agents tree: show labels", "default": true } }`. Each mod's options are named after it, so a layout with both trees can switch their label icons separately.
 - **`main.js`**, a clone of the shipped `agents` mod as of herdr-app v0.1.20 (`cloned_from` in `mod.json`):
   - reads `agents()`, `terminals()` (including each terminal's OSC 7501 `report`: `title` and `msg`), `panes()`, `spaces()`, `focused()`, `layout()`, `layoutOptions()`, `window()`, `theme()`, `settings()`, `props()`
   - runs `pane.focus`, `terminal.pin`, `terminal.peek`, `layout.resize`
   - shared keys `agents.sort`, `sidebar.width`, `sidebar.collapsed`; `setAgentOrder`
   - the sort menu and the labels popup are this mod opened with `openOverlay` and `props.sortMenu` / `props.labelsPopup`; each closes with `closeOverlay`
-  - `labelsOn()` is `layoutOptions().agents_tree_labels !== false`, read once per render, so a layout without the option shows the pills
+  - `labelsOn()` is `layoutOptions().agents_tree_show_labels !== false`, read once per render, so a layout without the option shows the pills
 - **The list** is a `v_virtual_list("ag-list", …)` from `gpui-base` with `Scrollbar.vertical("ag-list")` laid over it, in a `relative().flex_1().min_h(0)` box with 8px side padding (0 in the rail). Only the rows on screen are built.
 - **`flat.js`** (pure, `flat.test.mjs`): `flatten()` turns the sorted agents into one flat array of `{ kind, key, height, indent, … }` items in drawing order: `section` and `spaceHeader` 30, `groupHeader` 32, `agent` 30 (26 in the rail), `sub` 26; repeated keys get a `#n` suffix. `agentZones()`, `subZones()` and `hit()` work out which part of a row a click hit, using estimated text widths (`textWidth`).
 - **`grouping.js`** (pure, `grouping.test.mjs`): `splitName`, `sections`, `tally`, `heading`, `foldKey`, `loadFolds` / `saveFolds` / `toggleFold`. The same file is used by spaces-tree.

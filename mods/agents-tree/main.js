@@ -31,9 +31,9 @@ import { splitName, sections, tally, heading, foldKey, loadFolds, saveFolds, tog
 // A "tag" pill on rows whose terminal carries labels, and the popup listing them.
 import { isQuiet, pillTip, pillIcon, popupOverlay, popupView } from './labels.js';
 
-// The label pills and their popup, unless the layout declares a `agents_tree_labels` switch option and it's off
+// The label pills and their popup, unless the layout declares a `agents_tree_show_labels` switch option and it's off
 // (Settings > Look, "Agents tree: show labels"). A layout without the option shows them.
-const labelsOn = () => layoutOptions().agents_tree_labels !== false;
+const labelsOn = () => layoutOptions().agents_tree_show_labels !== false;
 
 function find(node, id) {
   if (node?.id === id) return node;
