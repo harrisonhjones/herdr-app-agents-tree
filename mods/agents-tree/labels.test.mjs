@@ -2,6 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_EXCLUDE_GLOBS,
+  globsFrom,
+  globRegExp,
+  quietFor,
   isQuiet,
   labelList,
   ownCount,
@@ -24,6 +28,53 @@ test('isQuiet: the herdr. prefix, and where', () => {
   assert.equal(isQuiet('tool.summary'), false);
   assert.equal(isQuiet('agent.title'), false);
   assert.equal(isQuiet('issue'), false);
+});
+
+test('globRegExp: * is any run of characters, dots included; everything else is literal; whole key', () => {
+  assert.ok(globRegExp('herdr.*').test('herdr.space'));
+  assert.ok(globRegExp('herdr.*').test('herdr.a.b'));
+  assert.ok(globRegExp('herdr.*').test('herdr.'));
+  assert.ok(!globRegExp('herdr.*').test('herdr'));
+  assert.ok(!globRegExp('herdr.*').test('herdrxspace'));
+  assert.ok(!globRegExp('herdr.*').test('my.herdr.space'));
+  assert.ok(globRegExp('*.secret').test('db.secret'));
+  assert.ok(!globRegExp('*.secret').test('db.secret.not'));
+  assert.ok(globRegExp('a*b*c').test('abc'));
+  assert.ok(globRegExp('a*b*c').test('a-x-b-y-c'));
+  assert.ok(globRegExp('*').test(''));
+  assert.ok(globRegExp('*').test('anything'));
+  // Regex characters are only themselves.
+  for (const k of ['a+b', 'x?.y', '(c)', '[d]', '{e}', 'f|g', '^h$', 'i\\j', 'k/l', 'm-n'])
+    assert.ok(globRegExp(k).test(k), k);
+  assert.ok(!globRegExp('x?.y').test('xz.y'));
+  assert.ok(!globRegExp('a+b').test('aab'));
+  // Case matters.
+  assert.ok(!globRegExp('Where').test('where'));
+});
+
+test('globsFrom: an array of nonempty strings, a single string, else the fallback', () => {
+  assert.deepEqual(DEFAULT_EXCLUDE_GLOBS, ['herdr.*', 'where']);
+  assert.deepEqual(globsFrom(['herdr.*', 'ctx.*']), ['herdr.*', 'ctx.*']);
+  assert.deepEqual(globsFrom(['a', '', 3, null, 'b']), ['a', 'b']);
+  assert.deepEqual(globsFrom('herdr.*'), ['herdr.*']);
+  // An empty list (or empty string) excludes nothing: every label earns a pill.
+  assert.deepEqual(globsFrom([]), []);
+  assert.deepEqual(globsFrom(''), []);
+  for (const v of [undefined, null, 3, true, { a: 1 }]) assert.deepEqual(globsFrom(v), ['herdr.*', 'where']);
+  assert.deepEqual(globsFrom(undefined, ['x']), ['x']);
+  // The fallback is copied, not shared.
+  assert.notEqual(globsFrom(undefined), DEFAULT_EXCLUDE_GLOBS);
+});
+
+test('quietFor: quiet when any glob matches; no globs, nothing is quiet', () => {
+  const q = quietFor(['herdr.*', 'where', 'ctx.percent']);
+  assert.equal(q('herdr.tab'), true);
+  assert.equal(q('where'), true);
+  assert.equal(q('ctx.percent'), true);
+  assert.equal(q('ctx.percentage'), false);
+  assert.equal(q('issue'), false);
+  assert.equal(quietFor([])('herdr.space'), false);
+  assert.equal(quietFor(undefined)('where'), false);
 });
 
 test('labelList: own labels by key, then the quiet ones by key; values as strings', () => {
@@ -98,20 +149,42 @@ test('labelled: only terminals with an own label, deduplicated, in order', () =>
   assert.deepEqual(labelled(undefined, TERMS), []);
 });
 
+test('ownCount and labelled follow a custom quiet test', () => {
+  const labels = { 'herdr.space': 's', where: 'w', issue: 'i', 'ctx.percent': '40' };
+  assert.equal(ownCount(labels), 2);
+  assert.equal(ownCount(labels, quietFor(['herdr.*', 'where', 'ctx.*'])), 1);
+  assert.equal(ownCount(labels, quietFor(['herdr.*'])), 3);
+  assert.equal(ownCount(labels, quietFor([])), 4);
+  // where no longer quiet: it sorts with the terminal's own labels.
+  assert.deepEqual(labelList(labels, quietFor(['herdr.*'])), [
+    ['ctx.percent', '40'],
+    ['issue', 'i'],
+    ['where', 'w'],
+    ['herdr.space', 's'],
+  ]);
+  // t4 has only Herdr's labels; with nothing excluded it earns a pill.
+  assert.deepEqual(labelled(['t4'], TERMS), []);
+  assert.equal(labelled(['t4'], TERMS, quietFor([]))[0].own, 4);
+});
+
 test('pillTip counts own labels across terminals', () => {
   assert.equal(pillTip(labelled(['t1'], TERMS)), '1 label · click to show');
   assert.equal(pillTip(labelled(['t1', 'dev2/t3'], TERMS)), '3 labels · click to show');
 });
 
-test('popupOverlay: a popup of the mod itself, with the addresses in props', () => {
+test('popupOverlay: a popup of the mod itself, with the addresses and exclude globs in props', () => {
   const o = popupOverlay('agents-tree', 'Fix login', ['t1', 't2']);
   assert.deepEqual(o, {
     mod: 'agents-tree',
     kind: 'popup',
     width: 380,
     height: 460,
-    props: { labelsPopup: { title: 'Fix login', terminals: ['t1', 't2'] } },
+    props: { labelsPopup: { title: 'Fix login', terminals: ['t1', 't2'], exclude: ['herdr.*', 'where'] } },
   });
+  const globs = ['herdr.*'];
+  const custom = popupOverlay('agents-tree', 'x', ['t1'], globs);
+  assert.deepEqual(custom.props.labelsPopup.exclude, ['herdr.*']);
+  assert.notEqual(custom.props.labelsPopup.exclude, globs);
 });
 
 // A stand-in for gpui elements: records every call, and runs .when / .hover callbacks.
@@ -188,4 +261,24 @@ test('popupView: one terminal has no heading; a copied row says so; nothing left
   assert.ok(!all.includes('agent · t1'));
   assert.ok(all.includes('Copied'));
   assert.ok(texts(popupView({ terminals: ['t2'] }, TERMS, T, UI, null, () => {})).includes('No labels any more.'));
+});
+
+// The color of a popup row's key.
+function keyColor(v, key) {
+  const rows = v.kids.at(-1).kids;
+  const row = rows.find((r) => call(r, 'id')[1].endsWith(`-${key}`));
+  return call(row.kids[0].kids[0], 'text_color')[1];
+}
+
+test("popupView: the spec's exclude globs decide which labels are dimmed and which terminals are listed", () => {
+  // Default: where is dimmed.
+  const def = popupView({ terminals: ['t1'] }, TERMS, T, UI, null, () => {});
+  assert.equal(keyColor(def, 'where'), '#dim');
+  assert.equal(keyColor(def, 'role'), '#muted');
+  // Only herdr.* excluded: where is the terminal's own.
+  const own = popupView({ terminals: ['t1'], exclude: ['herdr.*'] }, TERMS, T, UI, null, () => {});
+  assert.equal(keyColor(own, 'where'), '#muted');
+  // Nothing excluded: t4, with only Herdr's labels, is listed too.
+  const none = popupView({ terminals: ['t4'], exclude: [] }, TERMS, T, UI, null, () => {});
+  assert.ok(!texts(none).includes('No labels any more.'));
 });

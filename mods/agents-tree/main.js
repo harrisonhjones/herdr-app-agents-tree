@@ -29,13 +29,18 @@ import { flatten, heightsOf, agentZones, subZones, hit, NEEDS_YOU_W } from './fl
 // Name-prefix groups (`group/name`).
 import { splitName, sections, tally, heading, foldKey, loadFolds, saveFolds, toggleFold } from './grouping.js';
 // Each agent's context-window use, from its terminal's `ctx.percent` label.
-import { ctxPercent, ctxColor, ctxText, ctxTip, CTX_TEXT_SIZE } from './ctx.js';
+import { CTX_KEY, ctxPercent, ctxColor, ctxText, ctxTip, CTX_TEXT_SIZE } from './ctx.js';
 // A "tag" pill on rows whose terminal carries labels, and the popup listing them.
-import { isQuiet, pillTip, pillIcon, popupOverlay, popupView } from './labels.js';
+import { DEFAULT_EXCLUDE_GLOBS, globsFrom, quietFor, pillTip, pillIcon, popupOverlay, popupView } from './labels.js';
 
 // The label pills and their popup, unless the layout declares a `agents_tree_show_labels` switch option and it's off
 // (Settings > Look, "Agents tree: show labels"). A layout without the option shows them.
 const labelsOn = () => layoutOptions().agents_tree_show_labels !== false;
+
+// Labels that never earn a pill (listed dimmed in the popup): the block prop `exclude_labels_globs`
+// (`"content": { "mod": "agents-tree", "props": { "exclude_labels_globs": ["herdr.*"] } }`), else Herdr's own
+// labels and `ctx.percent`, which the row already shows.
+const EXCLUDE_DEFAULT = [...DEFAULT_EXCLUDE_GLOBS, CTX_KEY];
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -260,7 +265,7 @@ export default class Agents extends View {
     if (it.kind === 'sub') {
       const addr = it.sub.t.address;
       if (h && hit(subZones(width, h), x) === 'pill') {
-        openOverlay(popupOverlay('agents-tree', h.title, [addr]));
+        openOverlay(popupOverlay('agents-tree', h.title, [addr], this.excludeGlobs));
         return;
       }
       if (this.listed.has(addr)) run('pane.focus', { terminal: addr });
@@ -279,7 +284,7 @@ export default class Agents extends View {
       return;
     }
     if (part === 'pill') {
-      openOverlay(popupOverlay('agents-tree', h.title, [a.address]));
+      openOverlay(popupOverlay('agents-tree', h.title, [a.address], this.excludeGlobs));
       return;
     }
     run('pane.focus', { pane: a.pane });
@@ -395,16 +400,28 @@ export default class Agents extends View {
     );
   }
 
+  // The exclude globs from the block's props, read once per render; the test is rebuilt only when they change.
+  readExclude() {
+    const globs = globsFrom(props()?.exclude_labels_globs, EXCLUDE_DEFAULT);
+    const key = JSON.stringify(globs);
+    if (key !== this.excludeKey) {
+      this.excludeKey = key;
+      this.excludeGlobs = globs;
+      this.quiet = quietFor(globs);
+    }
+  }
+
   ownLabelCount(address) {
     // Off: no row has a pill, so no click zone for one either (flat.js agentZones). Read once per render
     // (this.labelsOn), since rows are built in the lazy list's renderer, where host reads cost every frame.
     if (!this.labelsOn) return 0;
-    if (this.ownCounts?.terms !== this.terms) this.ownCounts = { terms: this.terms, by: new Map() };
+    if (this.ownCounts?.terms !== this.terms || this.ownCounts.quiet !== this.quiet)
+      this.ownCounts = { terms: this.terms, quiet: this.quiet, by: new Map() };
     const by = this.ownCounts.by;
     if (by.has(address)) return by.get(address);
     let n = 0;
     const labels = this.terms?.get(address)?.labels;
-    if (labels && typeof labels === 'object') for (const k in labels) if (!isQuiet(k)) n++;
+    if (labels && typeof labels === 'object') for (const k in labels) if (!this.quiet(k)) n++;
     by.set(address, n);
     return n;
   }
@@ -485,6 +502,7 @@ export default class Agents extends View {
       );
     }
     this.labelsOn = labelsOn();
+    this.readExclude();
     const collapsed = narrow();
     const sort = sortOf();
     let list = agents();
