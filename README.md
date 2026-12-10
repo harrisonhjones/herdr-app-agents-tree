@@ -110,7 +110,9 @@ On Windows use a full path (`node C:/Users/you/.claude/claude-statusline.mjs`). 
 
 ### Context % from Hermes Agent
 
-[Hermes Agent](https://github.com/NousResearch/hermes-agent) has no status-line command, but its `post_api_request` hook gets `usage.prompt_tokens` and `context_length` after every model call. [`examples/hermes-ctx-hook.mjs`](examples/hermes-ctx-hook.mjs) is a shell hook that divides them and labels the session's Herdr terminal `ctx.percent=<n>`.
+[Hermes Agent](https://github.com/NousResearch/hermes-agent) has no status-line command, but its `post_api_request` hook gets `usage.prompt_tokens`, `context_length` and the chat's model after every model call. [`examples/hermes-ctx-hook.mjs`](examples/hermes-ctx-hook.mjs) is a shell hook that labels the session's Herdr terminal `ctx.percent=<n>`.
+
+As with Claude Code, 100% is where Hermes compacts the chat. Hermes works that point out from `compression.threshold`, per-model overrides and the window (models under 512K compact at 75% or later), so the hook asks Hermes: [`examples/hermes-ctx-threshold.py`](examples/hermes-ctx-threshold.py), kept next to the hook, runs under Hermes's own Python and prints the chat's threshold. It takes a couple of seconds, once per model and window until `config.yaml` changes. Add `--window` to the hook's command to measure against the whole window instead; it does that anyway when compaction is off or it can't run Hermes's Python (found under `HERMES_HOME`, or set `HERMES_PYTHON`). The helper uses Hermes internals, so a Hermes update may send it back to the window.
 
 A Hermes CLI's turns run in the shared `hermes gateway` process, so its hooks have no `HC_TERMINAL_ID`. The hook finds the terminal from the session id: first in Herdr's record of each terminal's resume command (`hermes … --resume <id>`, which Hermes reports itself), else through Hermes's lease file and `hc get`, which only works for sessions started with `--resume`. Herdr's record is its private state file (on Windows `%LOCALAPPDATA%\herdr-core\default\terminals.json`; elsewhere set `HERDR_CORE_TERMINALS` to its path), so a Herdr update may break the first lookup.
 
@@ -126,8 +128,7 @@ hooks:
       timeout: 10
 ```
 
-The gateway never asks you to approve a hook, so approve these once with `hermes --accept-hooks chat`, or list both `(event, command)` pairs in `~/.hermes/shell-hooks-allowlist.json`; `hermes hooks list` shows whether they are allowed. Use forward slashes in the path. The hook answers at once and labels from a detached process, only when the number changes. `HERDR_CTX_DEBUG=1` says on stderr what it did; `HERDR_CTX_DRY_RUN=1` prints the label instead of setting it. Hermes measures against the model's whole context window, not its compaction threshold (`compression.threshold`, often 50%), so a Hermes row rarely turns red.
-
+The gateway never asks you to approve a hook, so approve these once with `hermes --accept-hooks chat`, or list both `(event, command)` pairs in `~/.hermes/shell-hooks-allowlist.json`; `hermes hooks list` shows whether they are allowed. Use forward slashes in the path. The hook answers at once and labels from a detached process, only when the number changes. `HERDR_CTX_DEBUG=1` says on stderr what it did; `HERDR_CTX_DRY_RUN=1` prints the label instead of setting it.
 ## How it works
 
 `main.js` is a clone of herdr-app's shipped `agents` mod. It reads `agents()`, `terminals()`, `spaces()` and `panes()` and redraws when they change; it doesn't poll. `flat.js` turns the sorted agents into one flat list of rows with exact heights for a `v_virtual_list`, and works out which part of a row a click landed on (rows in a lazy list can't carry their own handlers). `grouping.js` splits `group/name` space names, `labels.js` draws the label pill and popup, and `ctx.js` reads the `ctx.percent` label. State (folds, pins waiting for their terminal, when each agent last changed) is kept in the mod's `localStorage`.

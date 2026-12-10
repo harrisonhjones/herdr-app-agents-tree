@@ -1,9 +1,17 @@
 #!/usr/bin/env node
 // An example Hermes Agent shell hook that tells agents-tree how full each Hermes session's context window is.
 //
-// Hermes fires `post_api_request` after every model call, with `usage.prompt_tokens` and `context_length` in the
-// payload's `extra`: the same two numbers its own status bar divides. This hook works out the percentage and
-// labels the session's Herdr terminal `ctx.percent=<n>`, which agents-tree shows on the agent's row.
+// Hermes fires `post_api_request` after every model call, with `usage.prompt_tokens`, `context_length` and the
+// chat's model and provider in the payload's `extra`. This hook works out how far the chat is towards compaction
+// and labels the session's Herdr terminal `ctx.percent=<n>`, which agents-tree shows on the agent's row.
+//
+// 100% is where Hermes compacts the chat, as with Claude Code: `prompt_tokens / threshold_tokens`. Hermes works out
+// that threshold from its config, the model and the window (models under 512K compact at 75% or later, some Codex
+// models at 85%), so the hook asks Hermes: hermes-ctx-threshold.py, next to this file, runs under Hermes's own
+// Python and prints it. The answer is cached per model and window until config.yaml changes. Pass `--window` to
+// measure against the whole window instead; the hook does that too when compaction is off or the helper fails.
+// Hermes's Python is found under HERMES_HOME (the Windows installer's tools\python-*, else hermes-agent's venv), or
+// set HERMES_PYTHON; HERMES_AGENT_DIR overrides HERMES_HOME/hermes-agent.
 //
 // The catch: a Hermes CLI's turns run in the shared `hermes gateway` process, so hooks run there too and have no
 // HC_TERMINAL_ID. The hook finds the terminal from the session id itself:
@@ -31,7 +39,7 @@
 //
 // Shell hooks run inline, so the hook answers `{}` at once and does the lookup and labelling in a detached child,
 // only when the number changes or every 10 minutes. Needs Node (18 or later) and `hc` (HC_BIN, else
-// ~/.local/bin/hc, else PATH). HERDR_CTX_DEBUG=1 says on stderr what it did; HERDR_CTX_DRY_RUN=1 does the lookup
+// ~/.local/bin/hc, else PATH). HERDR_CTX_DEBUG=1 says on stderr what it did; HERDR_CTX_DRY_RUN=1 does the work
 // in the foreground and prints the label instead of setting it.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -41,12 +49,15 @@ import { fileURLToPath } from 'node:url';
 
 const KEY = 'ctx.percent';
 const RESEND_MS = 10 * 60 * 1000;
+const RETRY_HELPER_MS = 60 * 60 * 1000;
 const STATE_DIR = path.join(os.tmpdir(), 'herdr-hermes-ctx');
+const SELF = fileURLToPath(import.meta.url);
 const debug = (msg) => process.env.HERDR_CTX_DEBUG && process.stderr.write(`hermes-ctx-hook: ${msg}\n`);
 const dryRun = Boolean(process.env.HERDR_CTX_DRY_RUN);
+const wholeWindow = process.argv.includes('--window');
 
 if (process.argv[2] === '--label') {
-  labelSession(process.argv[3], Number(process.argv[4]));
+  labelSession(process.argv[3], parseChat(process.argv[4]));
 } else {
   hook();
 }
@@ -64,15 +75,21 @@ function hook() {
   if (!sid) return;
   try {
     if (payload.hook_event_name === 'post_compaction') return remember(safeId(extra.old_session_id), sid);
-    const used = percent(extra.usage?.prompt_tokens, extra.context_length);
-    if (used == null) return debug(`no usage or context_length for ${sid}`);
-    if (alreadySent(sid, used)) return debug(`unchanged (${used})`);
-    if (dryRun) return labelSession(sid, used);
-    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--label', sid, String(used)], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
+    const chat = parseChat({
+      tokens: extra.usage?.prompt_tokens,
+      context_length: extra.context_length,
+      model: extra.model,
+      provider: extra.provider,
+      base_url: extra.base_url,
+      api_mode: extra.api_mode,
     });
+    if (!chat) return debug(`no usage or context_length for ${sid}`);
+    // With the threshold cached, skip the worker when the number hasn't changed.
+    const cached = wholeWindow ? { threshold: null } : cachedThreshold(chat);
+    if (cached && alreadySent(sid, used(chat, cached.threshold))) return debug('unchanged');
+    if (dryRun) return labelSession(sid, chat);
+    const args = [SELF, '--label', sid, JSON.stringify(chat), ...(wholeWindow ? ['--window'] : [])];
+    const child = spawn(process.execPath, args, { detached: true, stdio: 'ignore', windowsHide: true });
     child.on('error', (e) => debug(`worker failed to start: ${e.message}`));
     child.unref();
   } catch (e) {
@@ -80,10 +97,33 @@ function hook() {
   }
 }
 
-// A whole number 0..100, or null when either number is missing.
-function percent(tokens, length) {
+// The chat's numbers and identity, or null without usable token counts.
+function parseChat(raw) {
+  let chat = raw;
+  if (typeof raw === 'string') {
+    try {
+      chat = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  const { tokens, context_length: length } = chat ?? {};
   if (!(typeof tokens === 'number' && tokens >= 0 && typeof length === 'number' && length > 0)) return null;
-  return Math.round(Math.min(100, (tokens / length) * 100));
+  const text = (v) => (typeof v === 'string' ? v.slice(0, 512) : '');
+  return {
+    tokens,
+    context_length: length,
+    model: text(chat.model),
+    provider: text(chat.provider),
+    base_url: text(chat.base_url),
+    api_mode: text(chat.api_mode),
+  };
+}
+
+// A whole number 0..100: tokens over the compaction threshold, else over the whole window.
+function used(chat, threshold) {
+  const of = threshold > 0 ? threshold : chat.context_length;
+  return Math.round(Math.min(100, (chat.tokens / of) * 100));
 }
 
 function safeId(v) {
@@ -126,13 +166,101 @@ function alreadySent(sid, value) {
   }
 }
 
-function labelSession(sid, value) {
-  if (!safeId(sid) || !Number.isInteger(value)) return;
+function labelSession(sid, chat) {
+  if (!safeId(sid) || !chat) return;
+  const threshold = wholeWindow ? null : compactionThreshold(chat);
+  const value = used(chat, threshold);
+  if (alreadySent(sid, value)) return debug(`unchanged (${value})`);
+  debug(`${chat.tokens} of ${threshold > 0 ? `${threshold} (compaction)` : `${chat.context_length} (window)`}`);
   const ids = lineage(sid);
   const terminal = fromHerdrResume(ids) ?? fromHermesLease(ids);
   if (!terminal) return debug(`no Herdr terminal holds ${ids.join(' <- ')}`);
   if (hcLabel(terminal, value) && !dryRun) writeState(`last-${sid}`, String(value));
 }
+
+// --- The compaction threshold, from Hermes itself ---
+
+function thresholdKey(chat) {
+  return [chat.model, chat.provider, chat.base_url, chat.api_mode, chat.context_length].join('|');
+}
+
+function configStamp() {
+  try {
+    return fs.statSync(path.join(hermesHome(), 'config.yaml')).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+// { threshold } from the cache (null: measure against the window), or undefined when it must be asked again.
+function cachedThreshold(chat) {
+  const entry = readJson(path.join(STATE_DIR, 'thresholds.json'), {})[thresholdKey(chat)];
+  if (!entry || entry.config !== configStamp()) return undefined;
+  if (entry.threshold == null && Date.now() - entry.at > RETRY_HELPER_MS) return undefined;
+  return { threshold: entry.threshold };
+}
+
+// The token count where Hermes compacts this chat, or null (compaction off, or Hermes couldn't say).
+function compactionThreshold(chat) {
+  const cached = cachedThreshold(chat);
+  if (cached) return cached.threshold;
+  const answer = askHermes(chat);
+  const threshold = answer?.enabled && answer.threshold_tokens > 0 ? answer.threshold_tokens : null;
+  const file = path.join(STATE_DIR, 'thresholds.json');
+  const all = readJson(file, {});
+  all[thresholdKey(chat)] = { threshold, config: configStamp(), at: Date.now() };
+  writeState('thresholds.json', JSON.stringify(all));
+  return threshold;
+}
+
+function askHermes(chat) {
+  const home = hermesHome();
+  const python = hermesPython(home);
+  const agentDir = process.env.HERMES_AGENT_DIR || path.join(home, 'hermes-agent');
+  if (!python) return (debug(`no Hermes Python under ${home}; set HERMES_PYTHON`), null);
+  // How Hermes starts itself: isolated mode, hermes-agent first on sys.path, its bootstrap for the venv.
+  const boot =
+    'import sys, runpy; sys.path.insert(0, sys.argv[1]); import hermes_bootstrap; ' +
+    "sys.argv = sys.argv[2:]; runpy.run_path(sys.argv[0], run_name='__main__')";
+  const helper = path.join(path.dirname(SELF), 'hermes-ctx-threshold.py');
+  const run = spawnSync(python, ['-I', '-c', boot, agentDir, helper, JSON.stringify(chat)], {
+    encoding: 'utf8',
+    env: { ...process.env, HERMES_HOME: home },
+    timeout: 60000,
+    windowsHide: true,
+  });
+  try {
+    const answer = JSON.parse(run.stdout.trim().split('\n').pop());
+    debug(`Hermes compacts ${chat.model} at ${answer.threshold_tokens} of ${chat.context_length}`);
+    return answer;
+  } catch {
+    debug(`threshold helper failed (exit ${run.status}): ${String(run.stderr ?? run.error ?? '').slice(-300)}`);
+    return null;
+  }
+}
+
+function hermesPython(home) {
+  if (process.env.HERMES_PYTHON) return process.env.HERMES_PYTHON;
+  const candidates = [];
+  try {
+    const tools = path.join(home, 'tools');
+    for (const name of fs
+      .readdirSync(tools)
+      .filter((n) => n.startsWith('python-'))
+      .sort()
+      .reverse())
+      candidates.push(path.join(tools, name, 'python.exe'), path.join(tools, name, 'bin', 'python3'));
+  } catch {
+    // No bundled Python (not the Windows installer's layout).
+  }
+  for (const venv of ['venv', '.venv']) {
+    const dir = path.join(process.env.HERMES_AGENT_DIR || path.join(home, 'hermes-agent'), venv);
+    candidates.push(path.join(dir, 'Scripts', 'python.exe'), path.join(dir, 'bin', 'python'));
+  }
+  return candidates.find((p) => fs.existsSync(p)) ?? null;
+}
+
+// --- Which Herdr terminal holds the session ---
 
 // The session's ids, newest first: `sid` and the ids it rotated from.
 function lineage(sid) {
