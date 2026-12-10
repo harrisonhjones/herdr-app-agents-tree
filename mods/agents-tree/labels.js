@@ -1,6 +1,6 @@
 // Terminal labels (`hc label`) in the sidebars. An agent row or a tab row whose terminal has a label of
-// its own (not a quiet one: Herdr's `herdr.*` and `where`) gets a small tag-icon pill; clicking it opens a popup
-// listing every label of that row's terminals, the quiet ones too (dimmed, last). Clicking a label in the popup copies its value.
+// its own (not a quiet one: by default Herdr's `herdr.*` and `where`) gets a small tag-icon pill; clicking it opens a
+// popup listing every label of that row's terminals, the quiet ones too (dimmed, last). Clicking a label in the popup copies its value.
 // Pure: no herdr or gpui import (the builders are handed the elements they draw with), so Node tests load it.
 
 // The pill's face: a one-color tag outline (Lucide "tag"), drawn in the theme's `muted` color. svg() paths are the app
@@ -11,24 +11,49 @@ export const POPUP = { width: 380, height: 460 };
 // The popup's list scrolls past this height (max_h + overflow_y_scroll: the wheel works).
 const LIST_MAX_H = 400;
 
-// Labels Herdr sets on the terminals it shows (herdr.*, and `where`: "space / tab", set when Herdr adopts one):
-// listed in the popup, never a reason for a pill.
-export const QUIET_PREFIXES = ['herdr.'];
-export const QUIET_KEYS = ['where'];
-export const isQuiet = (key) =>
-  QUIET_KEYS.includes(String(key)) || QUIET_PREFIXES.some((p) => String(key).startsWith(p));
+// Quiet labels are listed in the popup (dimmed, last) but never earn a pill. Which ones: the block prop
+// `exclude_labels_globs`, a list of globs matched against the whole key, where `*` is any run of characters
+// (dots included) and everything else is literal. By default the labels Herdr sets on the terminals it shows:
+// `herdr.*`, and `where` ("space / tab", set when Herdr adopts one).
+export const DEFAULT_EXCLUDE_GLOBS = ['herdr.*', 'where'];
+
+/** The globs to use from a prop value: an array's nonempty strings, a single string, else `fallback`. */
+export function globsFrom(value, fallback = DEFAULT_EXCLUDE_GLOBS) {
+  if (typeof value === 'string') return value === '' ? [] : [value];
+  if (Array.isArray(value)) return value.filter((g) => typeof g === 'string' && g !== '');
+  return [...fallback];
+}
+
+// The characters a RegExp gives a meaning to outside a character class.
+const REGEX_SPECIAL = new Set('\\^$.|?*+()[]{}/');
+
+/** A glob as an anchored RegExp: `*` matches anything, every other character only itself. */
+export function globRegExp(glob) {
+  let src = '';
+  for (const ch of String(glob)) src += ch === '*' ? '.*' : REGEX_SPECIAL.has(ch) ? `\\${ch}` : ch;
+  return new RegExp(`^${src}$`);
+}
+
+/** A key -> quiet? test for a list of globs. No globs: nothing is quiet. */
+export function quietFor(globs) {
+  const res = (globs ?? []).map(globRegExp);
+  return (key) => res.some((re) => re.test(String(key)));
+}
+
+/** The default test: Herdr's own labels. */
+export const isQuiet = quietFor(DEFAULT_EXCLUDE_GLOBS);
 
 const byKey = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
 
-/** A terminal's labels as [key, value] pairs: its own sorted by key, then the quiet ones (herdr.*, where) sorted by key. */
-export function labelList(labels) {
+/** A terminal's labels as [key, value] pairs: its own sorted by key, then the quiet ones sorted by key. */
+export function labelList(labels, quiet = isQuiet) {
   if (!labels || typeof labels !== 'object' || Array.isArray(labels)) return [];
   const pairs = Object.entries(labels).map(([k, v]) => [k, v == null ? '' : String(v)]);
-  return [...pairs.filter(([k]) => !isQuiet(k)).sort(byKey), ...pairs.filter(([k]) => isQuiet(k)).sort(byKey)];
+  return [...pairs.filter(([k]) => !quiet(k)).sort(byKey), ...pairs.filter(([k]) => quiet(k)).sort(byKey)];
 }
 
-/** How many of a terminal's labels are its own (not herdr.* or where): any at all earns its row a pill. */
-export const ownCount = (labels) => labelList(labels).filter(([k]) => !isQuiet(k)).length;
+/** How many of a terminal's labels are its own (not quiet): any at all earns its row a pill. */
+export const ownCount = (labels, quiet = isQuiet) => labelList(labels, quiet).filter(([k]) => !quiet(k)).length;
 
 /** A tab's terminal addresses, in pane order, from panes(). */
 export function tabTerminals(tabId, ps) {
@@ -37,14 +62,15 @@ export function tabTerminals(tabId, ps) {
 
 /**
  * The terminals among `addresses` (deduplicated, in order) that have a label of their own, from `terms`
- * (a Map of address -> terminals() entry): [{ address, name, labels: [[key, value]], own }].
+ * (a Map of address -> terminals() entry), with `quiet` (quietFor) deciding which labels are not their own:
+ * [{ address, name, labels: [[key, value]], own }].
  */
-export function labelled(addresses, terms) {
+export function labelled(addresses, terms, quiet = isQuiet) {
   const out = [];
   for (const address of new Set(addresses ?? [])) {
     const term = terms?.get(address);
-    const labels = labelList(term?.labels);
-    const own = labels.filter(([k]) => !isQuiet(k)).length;
+    const labels = labelList(term?.labels, quiet);
+    const own = labels.filter(([k]) => !quiet(k)).length;
     if (own > 0) out.push({ address, name: term?.name || term?.program?.name || '', labels, own });
   }
   return out;
@@ -85,27 +111,31 @@ export function pill(id, entries, t, ui, onOpen) {
     .child(ui.svg(ui.icon).size(ICON_SIZE).flex_none().text_color(t.muted));
 }
 
-/** openOverlay's argument for the popup, drawn by `mod` itself when its props carry `labelsPopup`. */
-export function popupOverlay(mod, title, addresses) {
+/**
+ * openOverlay's argument for the popup, drawn by `mod` itself when its props carry `labelsPopup`. `globs`, the
+ * block's exclude globs, go with it: the popup is a separate instance and doesn't see the block's props.
+ */
+export function popupOverlay(mod, title, addresses, globs = DEFAULT_EXCLUDE_GLOBS) {
   return {
     mod,
     kind: 'popup',
     width: POPUP.width,
     height: POPUP.height,
-    props: { labelsPopup: { title: String(title ?? ''), terminals: [...addresses] } },
+    props: { labelsPopup: { title: String(title ?? ''), terminals: [...addresses], exclude: [...globs] } },
   };
 }
 
 /**
- * The popup's content. spec: props().labelsPopup; terms: a Map of address -> terminals() entry (read live, so a
+ * The popup's content. spec: props().labelsPopup (its `exclude` globs say which labels are quiet); terms: a Map of address -> terminals() entry (read live, so a
  * label set while it's open shows up). ui: { div, v_flex, h_flex }. copied: the "address\0key" last copied.
  * onCopy(entry, key, value, cx) copies one value.
  */
 export function popupView(spec, terms, t, ui, copied, onCopy) {
-  const entries = labelled(spec?.terminals ?? [], terms);
+  const quiet = quietFor(globsFrom(spec?.exclude));
+  const entries = labelled(spec?.terminals ?? [], terms, quiet);
   const many = entries.length > 1;
   const row = (e, [key, value]) => {
-    const quiet = isQuiet(key);
+    const dim = quiet(key);
     const done = copied === `${e.address}\u0000${key}`;
     return ui
       .v_flex()
@@ -132,7 +162,7 @@ export function popupView(spec, terms, t, ui, copied, onCopy) {
               .truncate()
               .text_size(11)
               .font_medium()
-              .text_color(quiet ? t.dim : t.muted)
+              .text_color(dim ? t.dim : t.muted)
               .child(key),
           )
           .when(done, (el) => el.child(ui.div().flex_none().text_size(10.5).text_color(t.accent).child('Copied'))),
@@ -141,7 +171,7 @@ export function popupView(spec, terms, t, ui, copied, onCopy) {
         ui
           .div()
           .text_size(12)
-          .text_color(quiet ? t.dim : t.foreground)
+          .text_color(dim ? t.dim : t.foreground)
           .child(value === '' ? '(empty)' : value),
       );
   };
