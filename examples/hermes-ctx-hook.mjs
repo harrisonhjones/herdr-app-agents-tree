@@ -109,7 +109,6 @@ function parseChat(raw) {
   }
   const { tokens, context_length: length } = chat ?? {};
   if (!(typeof tokens === 'number' && tokens >= 0 && typeof length === 'number' && length > 0)) return null;
-  const text = (v) => (typeof v === 'string' ? v.slice(0, 512) : '');
   return {
     tokens,
     context_length: length,
@@ -118,6 +117,10 @@ function parseChat(raw) {
     base_url: text(chat.base_url),
     api_mode: text(chat.api_mode),
   };
+}
+
+function text(v) {
+  return typeof v === 'string' ? v.slice(0, 512) : '';
 }
 
 // A whole number 0..100: tokens over the compaction threshold, else over the whole window.
@@ -247,8 +250,8 @@ function hermesPython(home) {
     for (const name of fs
       .readdirSync(tools)
       .filter((n) => n.startsWith('python-'))
-      .sort()
-      .reverse())
+      .toSorted()
+      .toReversed())
       candidates.push(path.join(tools, name, 'python.exe'), path.join(tools, name, 'bin', 'python3'));
   } catch {
     // No bundled Python (not the Windows installer's layout).
