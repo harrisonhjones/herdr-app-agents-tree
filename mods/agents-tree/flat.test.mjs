@@ -160,6 +160,18 @@ test('agent row zones: pin hangs off the status; fold and pill in order to the l
   );
 });
 
+test('agent row zones: a context % moves the pill left by its width and a gap', () => {
+  const row = { status: 'idle', compact: true, age: '3m', subs: 0, machine: 'dev2', pill: true, icon: true };
+  const without = agentZones(400, row).find((z) => z.part === 'pill');
+  const withCtx = agentZones(400, { ...row, ctx: '12%' }).find((z) => z.part === 'pill');
+  assert.ok(Math.abs(without.from - withCtx.from - (9 + textWidth('12%', 10.5))) < 1e-9);
+  // The pin and the age don't move.
+  assert.deepEqual(
+    agentZones(400, { ...row, ctx: '12%' }).find((z) => z.part === 'pin'),
+    agentZones(400, row).find((z) => z.part === 'pin'),
+  );
+});
+
 test('estimated widths match the screenshot within a couple of px', () => {
   // Measured at zoom 1: "dev2" at 10px ~23, "12%" at 10.5px ~19, "21m" at 11px ~19.
   assert.ok(Math.abs(textWidth('dev2', 10) - 23) <= 2);

@@ -12,6 +12,7 @@ A [herdr-app](https://herdr.dev/) mod that replaces the sidebar's Agents list wi
 - **Sub-agents** (terminals an agent started with `hc run`) are drawn under their parent with tree lines. The parent takes its most urgent sub-agent's place in the list, and its chevron or program icon folds them.
 - **Each row** shows the program icon, the session's name, the machine for remote agents, how long it has been in its state, and its status (a spinner, "Needs you", a done dot or an idle ring). Hover a row to pin it to the top.
 - **The agent's own name and activity:** a program that reports a `title` in its [OSC 7501 program status](https://www.superlogical.com/rex/docs/build/program-status) names its row (unless you named the tab), and its `msg`, what it's doing now, shows as the name's tooltip. Without a `title`, the row is named as in herdr-app's own Agents list: the tab's name, else the agent's terminal title.
+- **Context window use:** a row whose terminal has a `ctx.percent` label shows it as `42%`: green, amber from 50%, red from 80%. Any program can set it (`hc label $HC_TERMINAL_ID ctx.percent=42`); [`examples/claude-statusline.mjs`](examples/claude-statusline.mjs) does it for Claude Code (see [Context % from Claude Code](#context--from-claude-code)).
 - **Label pill:** a row whose terminal carries an `hc label` of its own shows a tag icon; clicking it lists all that terminal's labels, and clicking one copies its value. On by default; turn it off in **Settings > Look > Agents tree: show labels** (a layout without the option always shows it).
 - **`agent.next` / `agent.prev`** walk the agents in the order shown.
 - The list is lazy (only the rows on screen are built), so it stays fast with many agents.
@@ -72,9 +73,31 @@ status working "Fix the login bug" "Running the tests"
 Each report replaces the program's whole record, so a program sends `state`, `app`, `title` and `msg` together every time. Only the program itself can do this: another process reporting for it would replace its record.
 
 Coding agents report their own status, and whether they include a `title` is up to each agent (and sometimes its settings). Without one, the row falls back to the tab or terminal title; a `msg` still shows as the tooltip.
+
+### Context % from Claude Code
+
+Claude Code's hooks aren't told how full the context window is, but its status-line command is: the JSON on its stdin has `context_window.used_percentage`. [`examples/claude-statusline.mjs`](examples/claude-statusline.mjs) is a status-line command that labels its Herdr terminal `ctx.percent=<n>` and prints a short status line (`Opus · 42% context`). It needs only Node and `hc`, labels only when the number changes, and never waits for `hc`.
+
+Copy it somewhere and point `~/.claude/settings.json` at it:
+
+```json
+{
+  "statusLine": { "type": "command", "command": "node ~/.claude/claude-statusline.mjs" }
+}
+```
+
+To keep a status line you already have, pass its command as arguments: the script labels, then runs it with the same stdin and prints what it prints.
+
+```json
+{
+  "statusLine": { "type": "command", "command": "node ~/.claude/claude-statusline.mjs bash ~/.claude/my-statusline.sh" }
+}
+```
+
+On Windows use a full path (`node C:/Users/you/.claude/claude-statusline.mjs`). Outside Herdr (no `HC_TERMINAL_ID`) it only prints. Set `HERDR_CTX_DEBUG=1` to see on stderr why it did or didn't label. Claude Code measures `used_percentage` against its auto-compact window, so 100% is where it compacts.
 ## How it works
 
-`main.js` is a clone of herdr-app's shipped `agents` mod. It reads `agents()`, `terminals()`, `spaces()` and `panes()` and redraws when they change; it doesn't poll. `flat.js` turns the sorted agents into one flat list of rows with exact heights for a `v_virtual_list`, and works out which part of a row a click landed on (rows in a lazy list can't carry their own handlers). `grouping.js` splits `group/name` space names, and `labels.js` draws the label pill and popup. State (folds, pins waiting for their terminal, when each agent last changed) is kept in the mod's `localStorage`.
+`main.js` is a clone of herdr-app's shipped `agents` mod. It reads `agents()`, `terminals()`, `spaces()` and `panes()` and redraws when they change; it doesn't poll. `flat.js` turns the sorted agents into one flat list of rows with exact heights for a `v_virtual_list`, and works out which part of a row a click landed on (rows in a lazy list can't carry their own handlers). `grouping.js` splits `group/name` space names, `labels.js` draws the label pill and popup, and `ctx.js` reads the `ctx.percent` label. State (folds, pins waiting for their terminal, when each agent last changed) is kept in the mod's `localStorage`.
 
 ## Development
 
