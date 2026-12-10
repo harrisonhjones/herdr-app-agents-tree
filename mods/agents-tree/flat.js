@@ -170,7 +170,8 @@ const ICON_W = 16;
 /**
  * Where an agent row's clickable parts are, from the row's own box: [{ part, from, to }] with x in px from the
  * row's left edge, for a row `width` wide. row: { status, compact, age (text or null), subs (count), foldedSubs,
- * machine (text or null), pill (bool), icon (bool) }. Parts: "iconFold", "pin", "fold", "pill".
+ * machine (text or null), ctx (the context % text, or null), pill (bool), icon (bool) }.
+ * Parts: "iconFold", "pin", "fold", "pill".
  */
 export function agentZones(width, row) {
   const zones = [];
@@ -185,6 +186,7 @@ export function agentZones(width, row) {
     zones.push({ part: 'fold', from: x - w, to: x });
     x -= w;
   }
+  if (row.ctx) x -= GAP + textWidth(row.ctx, 10.5);
   if (row.machine) x -= GAP + textWidth(row.machine, 10);
   if (row.pill) {
     x -= GAP;
