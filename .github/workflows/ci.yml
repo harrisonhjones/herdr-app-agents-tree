@@ -33,7 +33,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS runs only when started by hand (Actions > CI > Run workflow). GitHub's macOS
+        # arm64 runners are short on capacity: the macOS job often waited 5 to 10 minutes for
+        # a runner, and some never got one and were cancelled after 15 minutes, failing CI
+        # with no step run. The tests are platform-independent logic, so Linux and Windows
+        # cover them on every push and pull request.
+        os: >-
+          ${{ github.event_name == 'workflow_dispatch'
+              && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]')
+              || fromJSON('["ubuntu-latest", "windows-latest"]') }}
         node: [24]
         include:
           - { os: ubuntu-latest, node: 22 }
