@@ -1,9 +1,10 @@
 name: CI
 
+# Pull requests run it here. Pushes to main and version tags run it from
+# on-push-to-main.yml, as the gate before a release.
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -33,13 +34,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS runs only when started by hand (Actions > CI > Run workflow). GitHub's macOS
-        # arm64 runners are short on capacity: the macOS job often waited 5 to 10 minutes for
-        # a runner, and some never got one and were cancelled after 15 minutes, failing CI
-        # with no step run. The tests are platform-independent logic, so Linux and Windows
-        # cover them on every push and pull request.
+        # macOS runs only when CI is started by hand (Actions > CI > Run workflow), not when
+        # the release workflow runs it. GitHub's macOS arm64 runners are short on capacity:
+        # the macOS job often waited 5 to 10 minutes for a runner, and some never got one and
+        # were cancelled after 15 minutes, failing CI with no step run. The tests are
+        # platform-independent logic, so Linux and Windows cover them on every push and
+        # pull request.
         os: >-
-          ${{ github.event_name == 'workflow_dispatch'
+          ${{ github.event_name == 'workflow_dispatch' && github.workflow == 'CI'
               && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]')
               || fromJSON('["ubuntu-latest", "windows-latest"]') }}
         node: [24]
@@ -52,3 +54,13 @@ jobs:
           node-version: ${{ matrix.node }}
       # The mod has no runtime dependencies, so there is nothing to install to run the tests.
       - run: npm test
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The release zip builds, holds the mod and the layout, and nothing generated.
+      - run: scripts/package.sh agents-tree dist

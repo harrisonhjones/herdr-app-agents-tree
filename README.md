@@ -27,9 +27,21 @@ This is a modified copy of herdr-app's shipped `agents` mod, **as of herdr-app v
 
 ## Install
 
-1. Copy `mods/agents-tree/` into your herdr-app home (`~/.config/herdr-app/mods/` on Linux and macOS, `%USERPROFILE%\.config\herdr-app\mods\` on Windows).
+1. Download `agents-tree.zip` from the [latest release](https://github.com/harrisonhjones/herdr-app-agents-tree/releases/latest) and unzip it into your herdr-app home (`~/.config/herdr-app/` on Linux and macOS, `%USERPROFILE%\.config\herdr-app\` on Windows). It holds `mods/agents-tree/` and the example layout `layouts/agents-tree.json`:
 
-2. Either copy [`layouts/agents-tree.json`](layouts/agents-tree.json) into `~/.config/herdr-app/layouts/` (a small complete layout with the shipped Spaces list, this mod and tabs), or use it in your own layout:
+   ```sh
+   curl -fLO https://github.com/harrisonhjones/herdr-app-agents-tree/releases/latest/download/agents-tree.zip
+   unzip -o agents-tree.zip -d ~/.config/herdr-app
+   ```
+
+   ```powershell
+   Invoke-WebRequest https://github.com/harrisonhjones/herdr-app-agents-tree/releases/latest/download/agents-tree.zip -OutFile agents-tree.zip
+   Expand-Archive agents-tree.zip "$HOME\.config\herdr-app" -Force
+   ```
+
+   The release's `checksums.txt` has the zip's SHA-256. To update, delete `mods/agents-tree/` and unzip the new release. Unzipping also replaces `layouts/agents-tree.json`, so make your changes in a layout of your own.
+
+2. Either switch to the example layout `agents-tree` (a small complete layout with the shipped Spaces list, this mod and tabs), or use the mod in your own layout:
 
    ```sh
    herdr-app do layout.clone --name main --as my-main
@@ -119,6 +131,8 @@ On Windows use a full path (`node C:/Users/you/.claude/claude-statusline.mjs`). 
 npm install
 npm run check   # format check, lint, tests
 ```
+
+Every push to `main` cuts a release (`.github/workflows/on-push-to-main.yml`) once CI passes: the next version comes from the Conventional Commit messages since the last tag (`feat` minor, `!` or `BREAKING CHANGE` major, anything else patch). Pushing a `vX.Y.Z` tag releases that exact version; the first release, v0.1.0, comes from such a tag, and until it exists pushes to `main` release nothing.
 
 ## License
 
