@@ -13,7 +13,7 @@ A [herdr-app](https://herdr.dev/) mod that replaces the sidebar's Agents list wi
 - **Each row** shows the program icon, the session's name, the machine for remote agents, how long it has been in its state, and its status (a spinner, "Needs you", a done dot or an idle ring). Hover a row to pin it to the top.
 - **The agent's own name and activity:** a program that reports a `title` in its [OSC 7501 program status](https://www.superlogical.com/rex/docs/build/program-status) names its row (unless you named the tab), and its `msg`, what it's doing now, shows as the name's tooltip. Without a `title`, the row is named as in herdr-app's own Agents list: the tab's name, else the agent's terminal title.
 - **Context window use:** a row whose terminal has a `ctx.percent` label shows it as `42%`: green, amber from 50%, red from 80%. Any program can set it (`hc label $HC_TERMINAL_ID ctx.percent=42`); [`examples/claude-statusline.mjs`](examples/claude-statusline.mjs) does it for Claude Code (see [Context % from Claude Code](#context--from-claude-code)) and [`examples/hermes-ctx-hook.mjs`](examples/hermes-ctx-hook.mjs) for Hermes Agent (see [Context % from Hermes Agent](#context--from-hermes-agent)).
-- **Label pill:** a row whose terminal carries an `hc label` of its own shows a tag icon; clicking it lists all that terminal's labels, and clicking one copies its value. On by default; turn it off in **Settings > Look > Agents tree: show labels** (a layout without the option always shows it).
+- **Label pill:** a row whose terminal carries an `hc label` of its own shows a tag icon; clicking it lists all that terminal's labels, and clicking one copies its value. On by default; turn it off in **Settings > Look > Agents tree: show labels**, or fix it in the layout with the block prop `show_labels` (see Install).
 - **`agent.next` / `agent.prev`** walk the agents in the order shown.
 - The list is lazy (only the rows on screen are built), so it stays fast with many agents.
 
@@ -27,9 +27,21 @@ This is a modified copy of herdr-app's shipped `agents` mod, **as of herdr-app v
 
 ## Install
 
-1. Copy `mods/agents-tree/` into your herdr-app home (`~/.config/herdr-app/mods/` on Linux and macOS, `%USERPROFILE%\.config\herdr-app\mods\` on Windows).
+1. Download `agents-tree.zip` from the [latest release](https://github.com/harrisonhjones/herdr-app-agents-tree/releases/latest) and unzip it into your herdr-app home (`~/.config/herdr-app/` on Linux and macOS, `%USERPROFILE%\.config\herdr-app\` on Windows). It holds `mods/agents-tree/` and the example layout `layouts/agents-tree.json`:
 
-2. Either copy [`layouts/agents-tree.json`](layouts/agents-tree.json) into `~/.config/herdr-app/layouts/` (a small complete layout with the shipped Spaces list, this mod and tabs), or use it in your own layout:
+   ```sh
+   curl -fLO https://github.com/harrisonhjones/herdr-app-agents-tree/releases/latest/download/agents-tree.zip
+   unzip -o agents-tree.zip -d ~/.config/herdr-app
+   ```
+
+   ```powershell
+   Invoke-WebRequest https://github.com/harrisonhjones/herdr-app-agents-tree/releases/latest/download/agents-tree.zip -OutFile agents-tree.zip
+   Expand-Archive agents-tree.zip "$HOME\.config\herdr-app" -Force
+   ```
+
+   The release's `checksums.txt` has the zip's SHA-256. To update, delete `mods/agents-tree/` and unzip the new release. Unzipping also replaces `layouts/agents-tree.json`, so make your changes in a layout of your own.
+
+2. Either switch to the example layout `agents-tree` (a small complete layout with the shipped Spaces list, this mod and tabs), or use the mod in your own layout:
 
    ```sh
    herdr-app do layout.clone --name main --as my-main
@@ -53,6 +65,8 @@ This is a modified copy of herdr-app's shipped `agents` mod, **as of herdr-app v
      "agents_tree_show_labels": { "kind": "switch", "label": "Agents tree: show labels", "default": true }
    }
    ```
+
+   Or, without a Settings switch, fix it in the block's props: `"content": { "mod": "agents-tree", "props": { "show_labels": false } }`. When the layout declares the option, the option wins.
 
 3. Switch to your layout and check the mod:
 
@@ -139,6 +153,8 @@ The gateway never asks you to approve a hook, so approve these once with `hermes
 npm install
 npm run check   # format check, lint, tests
 ```
+
+Every push to `main` cuts a release (`.github/workflows/on-push-to-main.yml`) once CI passes: the next version comes from the Conventional Commit messages since the last tag (`feat` minor, `!` or `BREAKING CHANGE` major, anything else patch). Pushing a `vX.Y.Z` tag releases that exact version; the first release, v0.1.0, comes from such a tag, and until it exists pushes to `main` release nothing.
 
 ## License
 
